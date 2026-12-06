@@ -124,9 +124,7 @@ class Embedding(nn.Module):
             )
         )
 
-    def forward(
-        self, token_ids: Int[Tensor, "batch seq_len"]
-    ) -> Float[Tensor, "batch seq_len d_model"]:
+    def forward(self, token_ids: Int[Tensor, "batch seq_len"]) -> Float[Tensor, "batch seq_len d_model"]:
         """
         token_ids: A tensor of long type of shape (batch, seq_len)
         return: A tensor of token embeddings of shape (batch, seq_len, embedding_dim)
@@ -185,9 +183,7 @@ class RMSNorm(nn.Module):
         self.gains = nn.Parameter(torch.ones(d_model, dtype=dtype, device=device))
         self.eps = eps
 
-    def forward(
-        self, x: Float[Tensor, "batch_size seq_len d_model"]
-    ) -> Float[Tensor, "batch_size seq_len d_model"]:
+    def forward(self, x: Float[Tensor, "batch_size seq_len d_model"]) -> Float[Tensor, "batch_size seq_len d_model"]:
         """
         x: in shape (batch_size, sequence_length, d_model)
         return: A tensor of shape (batch_size, sequence_length, d_model)
@@ -197,11 +193,7 @@ class RMSNorm(nn.Module):
         x = x.to(torch.float32)
         d_model_size = x.shape[-1]
         # Reduce along x's final dimension of size d_model in square sum
-        rms = torch.sqrt(
-            reduce(torch.square(x), "... d_model -> ...", reduction="sum")
-            / d_model_size
-            + self.eps
-        )
+        rms = torch.sqrt(reduce(torch.square(x), "... d_model -> ...", reduction="sum") / d_model_size + self.eps)
         # For elementwise division to work we need to satisfy the broadcasting semantics
         # Here rms is in shape (b, s) while the dividend (number to be divided) in shape (b, s, d_model)
         # Thus adjust rms to shape (b, s, 1) for broadcasting to work
@@ -255,9 +247,7 @@ class FFN(nn.Module):
             )
         )
 
-    def forward(
-        self, x: Float[Tensor, "batch_size seq_len d_model"]
-    ) -> Float[Tensor, "batch_size seq_len d_model"]:
+    def forward(self, x: Float[Tensor, "batch_size seq_len d_model"]) -> Float[Tensor, "batch_size seq_len d_model"]:
         """
         Spec:
 
@@ -269,9 +259,7 @@ class FFN(nn.Module):
         # x_w3 = x @ self.w3.T
         x_w3 = einsum(x, self.w3, "... d_model, d_ff d_model -> ... d_ff")
         # (x_w1_sigmoid * x_w3) @ self.w2.T
-        return einsum(
-            (x_w1_sigmoid * x_w3), self.w2, "... d_ff, d_model d_ff -> ... d_model"
-        )
+        return einsum((x_w1_sigmoid * x_w3), self.w2, "... d_ff, d_model d_ff -> ... d_model")
 
 
 class RotaryPositionalEmbedding(nn.Module):
@@ -403,9 +391,7 @@ def softmax(x: torch.Tensor, i: int) -> torch.Tensor:
 
     Impl refers to the behavior of std pytorch lib softmax function.
     """
-    assert (
-        -x.ndim <= i < x.ndim
-    ), f"Given dimension index {i} not found in tensor of {x.ndim} dimensions"
+    assert -x.ndim <= i < x.ndim, f"Given dimension index {i} not found in tensor of {x.ndim} dimensions"
     # Get the max values and corresponding indices on dimension i, plus keeping
     # x's dimension around. This saves the extra move of creating a new
     # dimensin in the resulting tensor (eg via tensor.unsqueeze(dim=i))
@@ -437,9 +423,7 @@ def scaled_dot_product_attention(
     d_k = K.shape[-1]
     # (... queries keys)
     # presoftmax = Q @ K.transpose(-1, -2) / (d_k ** 0.5)
-    presoftmax = einsum(Q, K, "... queries d_k, ... keys d_k -> ... queries keys") / (
-        d_k**0.5
-    )
+    presoftmax = einsum(Q, K, "... queries d_k, ... keys d_k -> ... queries keys") / (d_k**0.5)
     if mask is not None:
         # mask tensor serves as an index; Below `~` negates the value of mask
         # (aka True -> False and False -> True). For a slot w/ index (... q, k),
@@ -451,9 +435,7 @@ def scaled_dot_product_attention(
     # apply softmax to the very last dimension
     softmaxed = softmax(presoftmax, i=-1)
     # return softmaxed @ V
-    return einsum(
-        softmaxed, V, "... queries seq_len, ... seq_len d_v -> ... queries d_v"
-    )
+    return einsum(softmaxed, V, "... queries seq_len, ... seq_len d_v -> ... queries d_v")
 
 
 class MultiheadSelfAttention(nn.Module):
@@ -564,9 +546,7 @@ class MultiheadSelfAttention(nn.Module):
             # XQKV_all_h[:, :2] = self.rope(XQKV_all_h[:, :2], token_positions)
             # Equivalent to above, by slicing and selecting along the `kind`
             # dimension. This way can handle arbitrary prefixing dimensions in x
-            XQKV_all_h[..., :2, :, :, :] = self.rope(
-                XQKV_all_h[..., :2, :, :, :], token_positions
-            )
+            XQKV_all_h[..., :2, :, :, :] = self.rope(XQKV_all_h[..., :2, :, :, :], token_positions)
         # Tensor for causal masking
         # We shall directly use the existing masking logic in scaled_dot_product_attention;
         # The problem is now reduced to creation of a mask tensor.
@@ -588,16 +568,12 @@ class MultiheadSelfAttention(nn.Module):
         # are True while others are False
         # Note the dimension required here is the sequence length dimension which is not available in module init time :(
         d_seq_size = x.shape[-2]
-        mask = torch.tril(
-            torch.ones(d_seq_size, d_seq_size, device=x.device, dtype=torch.bool)
-        )
-        attended_all_h: Float[Tensor, "... d_head d_seq d_embedding_per_head"] = (
-            scaled_dot_product_attention(
-                XQKV_all_h[..., 0, :, :, :],  # XQ
-                XQKV_all_h[..., 1, :, :, :],  # XK
-                XQKV_all_h[..., 2, :, :, :],  # XV
-                mask,
-            )
+        mask = torch.tril(torch.ones(d_seq_size, d_seq_size, device=x.device, dtype=torch.bool))
+        attended_all_h: Float[Tensor, "... d_head d_seq d_embedding_per_head"] = scaled_dot_product_attention(
+            XQKV_all_h[..., 0, :, :, :],  # XQ
+            XQKV_all_h[..., 1, :, :, :],  # XK
+            XQKV_all_h[..., 2, :, :, :],  # XV
+            mask,
         )
         # Concatenate to restore the dimension of embedding vector, so that it is ready for linear transformation w/ W_O
         attended_all_h = rearrange(
@@ -620,9 +596,7 @@ class TransformerBlock(nn.Module):
     ) -> None:
         super().__init__()
         self.norm_pre_multihead_attention = RMSNorm(d_model, eps, device, dtype)
-        self.multihead_attention = MultiheadSelfAttention(
-            d_model, num_heads, token_position_embedding, device, dtype
-        )
+        self.multihead_attention = MultiheadSelfAttention(d_model, num_heads, token_position_embedding, device, dtype)
         self.norm_pre_ffn = RMSNorm(d_model, eps, device, dtype)
         self.ffn = FFN(d_model, d_ff, device, dtype)
 
@@ -645,9 +619,7 @@ class TransformerBlock(nn.Module):
         # Seems in-place tensor ops can mess up gradient computation
         # Related SO post https://stackoverflow.com/a/73555548
         # TODO What is the implication on memory footprint when using such paradigm?
-        x = x + self.multihead_attention(
-            self.norm_pre_multihead_attention(x), token_positions
-        )
+        x = x + self.multihead_attention(self.norm_pre_multihead_attention(x), token_positions)
         # 2nd sublayer
         return x + self.ffn(self.norm_pre_ffn(x))
 
@@ -680,9 +652,7 @@ class TransformerModel(nn.Module):
         """
         super().__init__()
         # layer's input and output dim: (batch, seq_len) -> (batch, seq_len, d_model)
-        self.token_embedding = Embedding(
-            num_embeddings=vocab_size, embedding_dim=d_model, device=device, dtype=dtype
-        )
+        self.token_embedding = Embedding(num_embeddings=vocab_size, embedding_dim=d_model, device=device, dtype=dtype)
         rope = (
             RotaryPositionalEmbedding(
                 theta=rope_theta,
@@ -710,13 +680,9 @@ class TransformerModel(nn.Module):
             ]
         )
         # (batch, seq_len, d_model) -> (batch, seq_len, d_model)
-        self.norm_post_transformer_blocks = RMSNorm(
-            d_model, eps, device=device, dtype=dtype
-        )
+        self.norm_post_transformer_blocks = RMSNorm(d_model, eps, device=device, dtype=dtype)
         # (batch, seq_len, d_model) -> (batch, seq_len, vocab_size)
-        self.output_embedding = Linear(
-            in_features=d_model, out_features=vocab_size, device=device, dtype=dtype
-        )
+        self.output_embedding = Linear(in_features=d_model, out_features=vocab_size, device=device, dtype=dtype)
         self.context_len = context_len
         self.device = device
 
@@ -844,8 +810,9 @@ class TransformerModel(nn.Module):
         num_heads: int,
         d_ff: int,
         num_layers: int,
-    ):
-        """
+    ) -> int:
+        """Estimate # activations created during model's forward pass.
+
         This is close enough for practical estimation, cuz comparison w/
         activation total size in bytes from Pytorch profiler yields
         0.2 - 1.5% diff (datatype of all model params set to torch.float32)
@@ -879,11 +846,7 @@ class TransformerModel(nn.Module):
             activations_rms_norm
             +
             # multihead self attention w/ RoPE w/ causal masking
-            (
-                9 * batch_size * seq_len * d_model
-                + 3 * batch_size * num_heads * (seq_len**2)
-                + seq_len**2
-            )
+            (9 * batch_size * seq_len * d_model + 3 * batch_size * num_heads * (seq_len**2) + seq_len**2)
             +
             # pre-ffn norm
             activations_rms_norm
@@ -906,6 +869,121 @@ class TransformerModel(nn.Module):
         )
 
         return running_cnt
+
+    @staticmethod
+    def est_FLOPs(
+        batch_size: int,
+        seq_len: int,
+        vocab_size: int,
+        d_model: int,
+        num_heads: int,
+        d_ff: int,
+        num_layers: int,
+        backward: bool,
+    ) -> int:
+        """Estimate FLOPs to execute when running the model's forward/backward pass.
+
+        Spec:
+
+        This shall cover layers w/ learnable model parameters.
+
+        FLOPs to run model's forward pass:
+        F_transformer_model = F_input_embedding + num_layers x F_per_transformer_block + F_post_transformer_block_norm + F_output_embedding
+
+        where:
+        F_output_embedding
+        = # items in resultant matrix x FLOPs needed to calculate each item
+        = (batch_size x seq_len x vocab_size) x (d_model + d_model - 1)
+        <= 2 x batch_size x seq_len x d_model x vocab_size
+
+        F_post_transformer_block_norm =
+        (element-wise square + reduction on d_model on x of shape (b, s, d_model)) +
+        (element-wise div, add, sqrt on intermediate tensor of shape (b, s)) +
+        (element-wise mul, div on x of shape (b, s, d_model))
+        = 4 x batch_size x seq_len x d_model + 3 x batch_size x seq_len
+
+        F_input_embedding
+        = lookup of embedding vector for each of batch_size x seq_len tokens
+        <= batch_size x seq_len
+
+        F_per_transformer_block =
+        F_pre_attn_norm + F_multihead_attn + (element-wise add on x of shape (b, s, dm)) +
+        F_pre_ffn_norm + F_ffn + (element-wise add on x of shape (b, s, dm))
+
+        where:
+        F_pre_attn_norm = F_pre_ffn_norm = 4 x batch_size x seq_len x d_model + 3 x batch_size x seq_len
+
+        F_ffn <=
+        batch_size x seq_len x d_ff x 2 x d_model + # x @ w1.T
+        batch_size x seq_len x d_ff x 2 + # torch.sigmoid and element-wise mul on (x @ w1.T)
+        batch_size x seq_len x d_ff x 2 x d_model + # x @ w3.T
+        batch_size x seq_len x d_ff + # elementwise mul b/w tensors of shape (b, s, d_ff)
+        batch_size x seq_len x d_model x 2 x d_ff # final matmul w/ w2
+        = 6 x batch_size x seq_len x d_ff x d_model + 3 x batch_size x seq_len x d_ff
+
+        F_multihead_attn <=
+        batch_size x 3 x seq_len x d_model x 2 x d_model + # x @ KQV_all_h
+        6 x batch_size ^ 2 x seq_len x d_model / 2 / num_heads + # FLOPs spent on RoPE
+        F_scaled_dot_product_attention +
+        batch_size x seq_len x d_model x 2 x d_model # final matmul w/ W_O.T
+
+        F_scaled_dot_product_attention <=
+        2 x batch_size x seq_len ^ 2 x d_model + batch_size x num_heads x seq_len ^ 2 + # XQ @ XK.T / sqrt(d_k)
+        F_home_made_softmax on above intermediate tensor +
+        2 x batch_size x seq_len ^ 2 x d_model # softmaxed @ XV.T
+
+        F_home_made_softmax <= 5 x batch_size x num_heads x seq_len ^ 2 # 2 reductions (max, sum) + elementwise sub, exp, div
+
+        Reducing above algebra formula to following:
+
+        F_transformer_model =
+        """
+        # below estimation gives an upperbound of actual FLOPs needed to run a forward pass w/ model
+
+        # 2 reductions (max, sum) + elementwise sub, exp, div
+        est_FLOPs_home_made_softmax = 5 * batch_size * num_heads * seq_len**2
+
+        est_FLOPs_scaled_dot_prod_attn = (
+            2 * batch_size * seq_len**2 * d_model
+            + batch_size * num_heads * seq_len**2  # XQ @ XK.T / sqrt(d_k)
+            + est_FLOPs_home_made_softmax
+            + 2 * batch_size * seq_len**2 * d_model  # softmaxed @ XV.T
+        )
+        est_FLOPs_multihead_attn = (
+            batch_size * 3 * seq_len * d_model * 2 * d_model  # * @ KQV_all_h
+            + 6 * batch_size**2 * seq_len * d_model / 2 // num_heads  # FLOPs spent on RoPE
+            + est_FLOPs_scaled_dot_prod_attn
+            + batch_size * seq_len * d_model * 2 * d_model  # final matmul w/ W_O.T
+        )
+        est_FLOPs_ffn = (
+            batch_size * seq_len * d_ff * 2 * d_model  # x @ w1.T
+            + batch_size * seq_len * d_ff * 2  # torch.sigmoid and element-wise mul on (x @ w1.T)
+            + batch_size * seq_len * d_ff * 2 * d_model  # x @ w3.T
+            + batch_size * seq_len * d_ff  # elementwise mul b/w tensors of shape (b, s, d_ff)
+            + batch_size * seq_len * d_model * 2 * d_ff  # final matmul w/ w2
+        )
+        est_FLOPs_rmsnorm = 4 * batch_size * seq_len * d_model + 3 * batch_size * seq_len
+        est_FLOPs_per_transformer_block = (
+            est_FLOPs_rmsnorm  # pre attention norm
+            + est_FLOPs_multihead_attn
+            + est_FLOPs_rmsnorm  # pre ffn norm
+            + est_FLOPs_ffn
+            + 2 * batch_size * seq_len * d_model  # element-wise add b/w x and activations after attention and ffn
+        )
+
+        est_FLOPs_output_embedding = 2 * batch_size * seq_len * d_model * vocab_size
+
+        est_FLOPs_post_transformer_block_norm = est_FLOPs_rmsnorm
+
+        # only lookup of embedding vector for each of batch_size x seq_len tokens
+        est_FLOPs_input_embedding = batch_size * seq_len
+
+        return (
+            est_FLOPs_input_embedding
+            + num_layers * est_FLOPs_per_transformer_block
+            + est_FLOPs_post_transformer_block_norm
+            + est_FLOPs_output_embedding
+        )
 
 
 # Reference impl per https://www.adamcasson.com/posts/transformer-flops
